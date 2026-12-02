@@ -36,6 +36,10 @@ const JUMP_CHECK_M = 1000;
 const ARRIVAL_MAX_ACCURACY_M = 200;
 /** طلب العودة التلقائي للرحلة غير الطبية يُنشأ قبل وقت العودة بهذه الدقائق (حتى تصل السيارة في وقتها) */
 const AUTO_RETURN_LEAD_MINUTES = 30;
+/** من ذهب بباص العيادة ولم تُطلب عودته حتى هذه الساعة (بتوقيت قطر) يعود بالباص تلقائيًا (CLINIC_BUS_RETURN_TIME في shared/transport.ts) */
+const CLINIC_BUS_RETURN_TIME = '14:00';
+/** وأيام سابقة لم تُغلق بعد (لم تُفتح صفحة بعد الساعة في يومها) */
+const CLINIC_BUS_RETURN_DAYS = 7;
 /** أول تحميل يرسل المواعيد وطلبات السيارات لآخر هذه الأيام (والقادمة والمفتوحة)، والأقدم عند الحاجة من history */
 const RECENT_SYNC_DAYS = 30;
 
@@ -459,6 +463,73 @@ function auto_returns(PDO $pdo): int
     return $created;
 }
 
+/**
+ * عودة تلقائية بباص العيادة: موعد أرسله مسؤول العيادة بباص العيادة ذهابًا فقط، وما زال «تم استلام المريض» في الساعة
+ * CLINIC_BUS_RETURN_TIME من يومه (لم يطلب مشرف المبنى عودته ولم يعد بنفسه)، يعود بالباص نفسه: رحلة CB-<الموعد>-R منجزة
+ * والموعد «مكتملة» مع clinicBusReturn، باسم «النظام». مرة كل 30 ثانية على الأكثر مع المزامنة.
+ */
+function clinic_bus_returns(PDO $pdo): int
+{
+    $last = (int)$pdo->query("SELECT v FROM settings WHERE k = 'clinic_bus_returns'")->fetchColumn();
+    if ($last && time() - $last < 30) return 0;
+    $pdo->prepare("INSERT INTO settings (k, v) VALUES ('clinic_bus_returns', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)")->execute([(string)time()]);
+    $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Qatar'));
+    $today = $now->format('Y-m-d');
+    $from = $now->modify('-' . CLINIC_BUS_RETURN_DAYS . ' days')->format('Y-m-d');
+    $todayDue = $now->format('H:i') >= CLINIC_BUS_RETURN_TIME;
+    $like = fn(string $text) => '%' . addcslashes($text, '%_\\') . '%';
+    $candidates = $pdo->prepare("SELECT id FROM docs WHERE col = 'appointments' AND data LIKE ? AND data LIKE ?");
+    $candidates->execute([$like('"clinicBus":true'), $like('"status":"تم استلام المريض"')]);
+    $done = 0;
+    foreach ($candidates->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        $id = (string)$id;
+        $goId = "CB-$id";
+        $backId = "CB-$id-R";
+        if (!valid_doc_id($backId)) continue;
+        $pdo->beginTransaction();
+        try {
+            $lock = $pdo->prepare("SELECT data FROM docs WHERE col = 'appointments' AND id = ? FOR UPDATE");
+            $lock->execute([$id]);
+            $appointment = decode_doc($lock->fetchColumn() ?: null);
+            $date = (string)($appointment['appointmentDate'] ?? '');
+            $ready = $appointment && ($appointment['clinicBus'] ?? null) === true && ($appointment['clinicBusReturn'] ?? null) !== true
+                && ($appointment['status'] ?? null) === 'تم استلام المريض'
+                && $date >= $from && ($date < $today || ($date === $today && $todayDue));
+            $go = $ready ? decode_doc((function () use ($pdo, $goId) {
+                $stmt = $pdo->prepare("SELECT data FROM docs WHERE col = 'requests' AND id = ?");
+                $stmt->execute([$goId]);
+                return $stmt->fetchColumn() ?: null;
+            })()) : null;
+            // طلب عودة أو نقل إلى الموعد التالي موجود (ولو كان عودة الـ Nurse فقط): لا عودة تلقائية بالباص
+            $other = $pdo->prepare("SELECT COUNT(*) FROM docs WHERE col = 'requests' AND data IS NOT NULL AND id <> ? AND (data LIKE ? OR data LIKE ?)");
+            $other->execute([$goId, $like('"appointmentId":' . json_encode($id, JSON_UNESCAPED_UNICODE)), $like('"fromAppointmentId":' . json_encode($id, JSON_UNESCAPED_UNICODE))]);
+            if (!$ready || !$go || empty($go['vehiclePlate']) || (int)$other->fetchColumn() > 0) {
+                $pdo->rollBack();
+                continue;
+            }
+            $rev = next_revision($pdo);
+            $request = array_filter([
+                'id' => $backId, 'appointmentId' => $id, 'direction' => 'عودة', 'status' => 'وصلت الوجهة',
+                'notificationMethod' => 'whatsapp', 'createdAt' => CLINIC_BUS_RETURN_TIME,
+                'vehiclePlate' => (string)$go['vehiclePlate'], 'driver' => $go['driver'] ?? null, 'clinicBus' => true,
+            ], fn($value) => $value !== null && $value !== '');
+            save_doc($pdo, 'requests', $backId, $request, $rev);
+            save_doc($pdo, 'appointments', $id, ['status' => 'مكتملة', 'clinicBusReturn' => true] + $appointment, $rev);
+            $details = appointment_details($appointment, $id);
+            $when = trim(($details['date'] ?? '') . ' ' . ($details['time'] ?? ''));
+            log_activity($pdo, null, 'appointment', 'appointment.clinic_bus_return',
+                "عودة {$details['patient']} من {$details['destination']} ($when) بباص العيادة تلقائيًا: لم تُطلب عودته حتى " . CLINIC_BUS_RETURN_TIME,
+                $id, $details);
+            $pdo->commit();
+            $done += 1;
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('[clinic_bus_returns] ' . $error->getMessage());
+        }
+    }
+    return $done;
+}
+
 function recent_cutoff(): string
 {
     return (new DateTimeImmutable('now', new DateTimeZone('Asia/Qatar')))->modify('-' . RECENT_SYNC_DAYS . ' days')->format('Y-m-d');
@@ -513,6 +584,11 @@ function route_sync(PDO $pdo): array
         auto_returns($pdo);
     } catch (Throwable $error) {
         error_log('[auto_returns] ' . $error->getMessage());
+    }
+    try {
+        clinic_bus_returns($pdo);
+    } catch (Throwable $error) {
+        error_log('[clinic_bus_returns] ' . $error->getMessage());
     }
     $since = max(0, (int)($_GET['since'] ?? 0));
     $rev = current_revision($pdo);

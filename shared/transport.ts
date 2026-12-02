@@ -887,6 +887,9 @@ export function releaseHeld(request: VehicleRequest): VehicleRequest {
   return rest;
 }
 
+/** من ذهب بباص العيادة ولم تُطلب عودته حتى هذه الساعة يعود بالباص تلقائيًا (الخادم: clinic_bus_returns و CLINIC_BUS_RETURN_TIME في api/index.php) */
+export const CLINIC_BUS_RETURN_TIME = "14:00";
+
 /** الباص المخصص للعيادة (تخصيص «باص العيادة»)، أو undefined إن لم يُخصَّص باص. */
 export const clinicBusOf = <T extends Pick<Vehicle, "kind" | "busRole">>(vehicles: T[]) => vehicles.find((vehicle) => busRoleOf(vehicle) === "clinic");
 
