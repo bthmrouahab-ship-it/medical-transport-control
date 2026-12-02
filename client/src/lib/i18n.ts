@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CLINIC_BUS_RETURN_TIME, type AppointmentKind, type AppointmentStatus, type AssistanceNeed } from "@shared/transport";
+import type { AppointmentKind, AppointmentStatus, AssistanceNeed } from "@shared/transport";
 
 export type Lang = "ar" | "en";
 
@@ -200,13 +200,13 @@ const ar = {
   // باص العيادة: مسؤول العيادة يرسل المواعيد المحددة بالباص المخصص للعيادة
   clinicBusGo: (count: number) => `بباص العيادة ذهابًا (${count})`,
   clinicBusBoth: (count: number) => `ذهابًا وعودة بالباص (${count})`,
-  clinicBusGoHint: (plate: string) => `الذهاب بباص العيادة ${plate} يُسجَّل منجزًا، ويطلب مشرف المبنى العودة كالمعتاد؛ ومن لم تُطلب عودته حتى ${CLINIC_BUS_RETURN_TIME} يعود بالباص تلقائيًا`,
+  clinicBusGoHint: (plate: string) => `الذهاب بباص العيادة ${plate} يُسجَّل منجزًا، ويطلب مشرف المبنى العودة كالمعتاد`,
   clinicBusBothHint: (plate: string) => `الذهاب والعودة بباص العيادة ${plate}، والموعد مكتمل`,
   clinicBusNone: "لا يوجد باص مخصص للعيادة: يخصصه مشرف السيارات من قائمة السيارات («باص العيادة»)",
   clinicBusSent: (count: number, plate: string) => `أُرسل ${count} موعد بباص العيادة ${plate}`,
   clinicBusCancelled: (count: number) => `أُعيد ${count} موعد إلى انتظار طلب السيارة`,
   clinicBusBadge: "بباص العيادة",
-  clinicBusGoOnly: `ذهابًا · العودة يطلبها مشرف المبنى، وإلا بالباص ${CLINIC_BUS_RETURN_TIME}`,
+  clinicBusGoOnly: "ذهابًا · العودة يطلبها مشرف المبنى",
   clinicBusRoundTrip: "ذهابًا وعودة",
   clinicBusBy: (name: string) => `أرسله ${name}`,
   clinicBusUndo: "تراجع عن الباص",
@@ -442,13 +442,13 @@ const en: ClinicText = {
   clearSelection: "Clear selection",
   clinicBusGo: (count) => `Clinic bus, one way (${count})`,
   clinicBusBoth: (count) => `Clinic bus, both ways (${count})`,
-  clinicBusGoHint: (plate) => `The trip there by the clinic bus ${plate} is recorded as done; the building supervisor requests the return as usual, and guests with no return requested by ${CLINIC_BUS_RETURN_TIME} return by the bus automatically`,
+  clinicBusGoHint: (plate) => `The trip there by the clinic bus ${plate} is recorded as done; the building supervisor requests the return as usual`,
   clinicBusBothHint: (plate) => `There and back by the clinic bus ${plate}; the appointment is completed`,
   clinicBusNone: "No bus is assigned to the clinic: the fleet supervisor assigns one in the vehicle list (“Clinic bus”)",
   clinicBusSent: (count, plate) => `${count} appointment(s) sent by the clinic bus ${plate}`,
   clinicBusCancelled: (count) => `${count} appointment(s) back to awaiting a car request`,
   clinicBusBadge: "Clinic bus",
-  clinicBusGoOnly: `One way · the building supervisor requests the return, otherwise by the bus at ${CLINIC_BUS_RETURN_TIME}`,
+  clinicBusGoOnly: "One way · the building supervisor requests the return",
   clinicBusRoundTrip: "Both ways",
   clinicBusBy: (name) => `Sent by ${name}`,
   clinicBusUndo: "Undo clinic bus",

@@ -37,7 +37,6 @@ import {
   isEmergencyReferral,
   EMERGENCY_PICKUP_BUILDING,
   isHeld,
-  CLINIC_BUS_RETURN_TIME,
 } from "@shared/transport";
 import { LATE_MINUTES, minutesSince, tripEndpoints, tripPhase, type TripPhase } from "@shared/trips";
 import { distanceKm } from "@shared/hospitals";
@@ -1388,7 +1387,7 @@ function AtAppointmentRow({ appointment, request, day, driver, phase, next, nurs
                 ? <Badge tone={overdue ? "red" : "green"} icon={overdue ? AlertTriangle : CheckCircle2}>{t("وصل إلى الوجهة", "Arrived")}{overdue ? ` ${dayLabel(localDateString(phase.at), new Date(), en)}` : ""} <span dir="ltr" className="tabular">{timeLabel(phase.at)}</span></Badge>
                 : <Badge tone="cyan" icon={CheckCircle2}>{t("تم استلام الضيف", "Guest picked up")}</Badge>}
             {/* أرسله مسؤول العيادة بباص العيادة ذهابًا، والعودة يطلبها مشرف المبنى */}
-            {request.clinicBus && <Badge tone="violet" icon={Bus}>{t(`ذهب بباص العيادة · يعود بالباص ${CLINIC_BUS_RETURN_TIME} إن لم تُطلب عودته`, `Went by the clinic bus · returns by the bus at ${CLINIC_BUS_RETURN_TIME} unless a return is requested`)}</Badge>}
+            {request.clinicBus && <Badge tone="violet" icon={Bus}>{t("ذهب بباص العيادة", "Went by the clinic bus")}</Badge>}
             {nurseTrip && <Badge tone={nurseWaiting ? "amber" : "green"} icon={Stethoscope}>{nurseTripText(nurseTrip, en)}</Badge>}
             {next && <Badge tone="cyan" icon={ArrowLeftRight}>{t("موعد آخر", "Next appointment")} <span dir="ltr" className="tabular">{next.appointmentAt}</span></Badge>}
             {/* رحلة غير طبية بعودة تلقائية: تُطلب سيارتها وحدها قبل وقتها بنصف ساعة */}
