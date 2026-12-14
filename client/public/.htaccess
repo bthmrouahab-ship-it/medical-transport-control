@@ -21,6 +21,9 @@ AddType application/vnd.android.package-archive .apk
   # الموقع الجغرافي مسموح لصفحة السائق فقط من هذا الموقع
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=()"
   Header always set Strict-Transport-Security "max-age=31536000"
+  # سياسة المحتوى: الصفحة لا تشغّل إلا سكربتات الموقع نفسه (حماية إضافية من XSS).
+  # المسموح من الخارج: خطوط Google، وصور خرائط OpenStreetMap، وخدمة المسار OSRM.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'self' https://router.project-osrm.org; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
   # الصفحة تُحدَّث دائمًا، وملفات assets تحمل بصمة في اسمها فتُخزَّن طويلًا
   <FilesMatch "\.html$">
