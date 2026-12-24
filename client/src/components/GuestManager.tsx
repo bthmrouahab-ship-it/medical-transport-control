@@ -27,6 +27,7 @@ import {
   type Guest,
   type GuestRecord,
 } from "@shared/guests";
+import { MOBILE_ERROR, isValidMobile, normalizeMobile } from "@shared/text";
 import { GENDERS, localDateString, type ClinicAppointment, type Gender } from "@shared/transport";
 import { loadState, saveState } from "@/lib/appStore";
 import { api } from "@/lib/api";
@@ -50,7 +51,7 @@ type KindFilter = "all" | "guests" | "nurses" | "privateCar" | "specialNeeds";
 const byUnit = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
 
 /**
- * قائمة ضيوف المجمع (لمدير النظام): رفع ملف Excel، والبحث، وتعديل المبنى والشقة، وإضافة ضيف وحذفه.
+ * قائمة ضيوف المجمع (لمدير النظام): رفع ملف Excel، والبحث، وتعديل المبنى والشقة ورقم الهاتف، وإضافة ضيف وحذفه.
  * العمر والرقم الصحي يُحفظان مع الضيف ولا يظهران هنا ولا عند طلب الموعد، بل في الإحصائيات فقط.
  */
 export default function GuestManager() {
@@ -67,7 +68,7 @@ export default function GuestManager() {
   const [building, setBuilding] = useState("all");
   const [kind, setKind] = useState<KindFilter>("all");
   const [limit, setLimit] = useState(PAGE);
-  const [editing, setEditing] = useState<{ id: string; buildingNumber: string; apartmentNumber: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; buildingNumber: string; apartmentNumber: string; mobile: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [reading, setReading] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -196,18 +197,26 @@ export default function GuestManager() {
     }
   }
 
-  /** المبنى والشقة الجديدان، ومعهما مواعيد الضيف القادمة التي لم يُطلب لها سيارة بعد */
+  /** المبنى والشقة ورقم الهاتف الجديدة، ومعها مواعيد الضيف القادمة التي لم يُطلب لها سيارة بعد */
   function saveUnit() {
     if (!editing) return;
     const guest = guests.find((item) => item.id === editing.id);
     if (!guest) return;
-    const next: Guest = { ...guest, buildingNumber: normalizeUnit(editing.buildingNumber), apartmentNumber: normalizeUnit(editing.apartmentNumber) };
+    const mobile = normalizeMobile(editing.mobile);
+    if (mobile && !isValidMobile(mobile)) {
+      toast.error(MOBILE_ERROR);
+      return;
+    }
+    const { mobile: _oldMobile, ...rest } = guest;
+    const next: Guest = { ...rest, ...(mobile ? { mobile } : {}), buildingNumber: normalizeUnit(editing.buildingNumber), apartmentNumber: normalizeUnit(editing.apartmentNumber) };
     const error = validateGuest(next, guests);
     if (error) {
       toast.error(error);
       return;
     }
-    if (next.buildingNumber === guest.buildingNumber && next.apartmentNumber === guest.apartmentNumber) {
+    const unitChanged = next.buildingNumber !== guest.buildingNumber || next.apartmentNumber !== guest.apartmentNumber;
+    const mobileChanged = (next.mobile ?? "") !== (guest.mobile ?? "");
+    if (!unitChanged && !mobileChanged) {
       setEditing(null);
       return;
     }
@@ -219,10 +228,18 @@ export default function GuestManager() {
     const updated = appointments.map((appointment) => {
       if (appointment.status !== WAITING || appointment.appointmentDate < today || guestOfAppointment(index, appointment)?.id !== guest.id) return appointment;
       moved += 1;
-      return { ...appointment, guestId: guest.id, buildingNumber: next.buildingNumber, apartmentNumber: next.apartmentNumber };
+      return {
+        ...appointment,
+        guestId: guest.id,
+        buildingNumber: next.buildingNumber,
+        apartmentNumber: next.apartmentNumber,
+        // الرقم الجديد يصل إلى السائق؛ حذف الرقم من القائمة لا يمحوه من الموعد
+        ...(mobileChanged && next.mobile ? { mobile: next.mobile } : {}),
+      };
     });
     if (moved) saveState("fox_appointments", updated, appointments);
-    toast.success(`حُفظ المبنى والشقة ${isNurse(guest) ? "للممرضة" : "للضيف"} ${guest.name}`, { description: moved ? `وتحدّثا في ${moved} ${moved === 1 ? "موعد قادم" : "مواعيد قادمة"} لم يُطلب لها سيارة بعد.` : undefined });
+    const what = unitChanged && mobileChanged ? "المبنى والشقة ورقم الهاتف" : unitChanged ? "المبنى والشقة" : "رقم الهاتف";
+    toast.success(`حُفظ ${what} ${isNurse(guest) ? "للممرضة" : "للضيف"} ${guest.name}`, { description: moved ? `وتحدّث في ${moved} ${moved === 1 ? "موعد قادم" : "مواعيد قادمة"} لم يُطلب لها سيارة بعد.` : undefined });
     setEditing(null);
   }
 
@@ -351,7 +368,11 @@ export default function GuestManager() {
                           <td className={cx(cell, "tabular text-slate-700")}>{guest.apartmentNumber}</td>
                         </>
                       )}
-                      <td className={cx(cell, "text-slate-600")}>{guest.mobile ? <span dir="ltr" className="tabular">{guest.mobile}</span> : <span className="text-slate-300">—</span>}</td>
+                      {edit ? (
+                        <td className={cell}><div className="w-32"><input aria-label={`هاتف ${guest.name}`} value={edit.mobile} onChange={(event) => setEditing({ ...edit, mobile: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") saveUnit(); if (event.key === "Escape") setEditing(null); }} type="tel" inputMode="tel" placeholder="8 أرقام" dir="ltr" className={cx(inputClass, "h-9 bg-white ring-1 ring-inset ring-slate-300")} /></div></td>
+                      ) : (
+                        <td className={cx(cell, "text-slate-600")}>{guest.mobile ? <span dir="ltr" className="tabular">{guest.mobile}</span> : <span className="text-slate-300">—</span>}</td>
+                      )}
                       <td className={cx(cell, "whitespace-nowrap")}>
                         {edit ? (
                           <div className="flex gap-1.5">
@@ -360,7 +381,7 @@ export default function GuestManager() {
                           </div>
                         ) : (
                           <div className="flex gap-1.5">
-                            <button type="button" onClick={() => setEditing({ id: guest.id, buildingNumber: guest.buildingNumber, apartmentNumber: guest.apartmentNumber })} className={btn("secondary", "sm")}><Pencil className="h-3.5 w-3.5" /> المبنى والشقة</button>
+                            <button type="button" onClick={() => setEditing({ id: guest.id, buildingNumber: guest.buildingNumber, apartmentNumber: guest.apartmentNumber, mobile: guest.mobile ?? "" })} title="تعديل المبنى والشقة ورقم الهاتف" className={btn("secondary", "sm")}><Pencil className="h-3.5 w-3.5" /> تعديل</button>
                             <button type="button" onClick={() => remove(guest)} aria-label={`حذف ${guest.name}`} title="حذف من القائمة" className={cx(btn("danger", "sm"), "w-9 px-0")}><Trash2 className="h-3.5 w-3.5" /></button>
                           </div>
                         )}
